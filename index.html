@@ -115,12 +115,43 @@ async function getArchivedRecord(id){const db=await openArchiveDB();try{return a
 async function reconstructArchivedChanges(project,entry){const items=versionHistory[project]||[],idx=items.findIndex(v=>v.id===entry.id),older=idx>=0?items[idx+1]:null;if(!older||!window.ExcelJS)return null;const [oldRec,newRec]=await Promise.all([getArchivedRecord(older.id),getArchivedRecord(entry.id)]);if(!oldRec?.blob||!newRec?.blob)return null;async function parse(rec){const wb=new ExcelJS.Workbook();await wb.xlsx.load(await rec.blob.arrayBuffer());const sh=project==="PRG001"?(wb.getWorksheet("Recursos")||wb.getWorksheet("PRG001")):(wb.getWorksheet(project)||wb.worksheets[0]);if(!sh)return [];return project==="PRG001"?parsePddSheet(sh,project):parseProjectSheet(sh,project);}return compareVersions(project,await parse(oldRec),await parse(newRec));}
 async function showVersionChanges(id){const project=document.getElementById("uploadProject").value,entry=(versionHistory[project]||[]).find(v=>v.id===id);if(!entry)return;let changes=Array.isArray(entry.changes)?entry.changes:[];if(!changes.length&&Number(entry.changeCount)>0){try{const rebuilt=await reconstructArchivedChanges(project,entry);if(rebuilt){changes=rebuilt;entry.changes=structuredClone(rebuilt);entry.changeCount=rebuilt.length;saveVersionHistory();}}catch(err){console.warn("Não foi possível reconstruir o detalhamento da versão:",err);}}document.getElementById("modalTitle").textContent=`Alterações da versão ${entry.version} — ${entry.fileName}`;const target=document.getElementById("detailBody");if(!changes.length){const msg=Number(entry.changeCount)>0?`O histórico desta versão informa ${entry.changeCount} alteração(ões), mas não contém o detalhamento salvo. O sistema tentou reconstruí-lo usando os Excels originais arquivados, mas não conseguiu. Os arquivos originais continuam disponíveis para download.`:"Esta versão não possui alterações registradas em relação à versão anterior.";target.innerHTML=`<div class="detailitem" style="grid-column:1/-1"><b>Resultado</b><span>${esc(msg)}</span></div>`;}else{target.innerHTML=`<div style="grid-column:1/-1;overflow:auto"><p class="note">${changes.length} alteração(ões) identificada(s) nesta importação.</p><table><thead><tr><th>Tipo</th><th>Atividade</th><th>Campanha</th><th>Data impactada</th><th>Detalhe</th></tr></thead><tbody>${changes.map(c=>`<tr><td>${esc(c.type||"")}</td><td>${esc(c.study||"")}</td><td>${esc(c.campaign||"")}</td><td style="white-space:nowrap;font-weight:700">${esc(displayChangeDate(c))}</td><td>${esc(c.detail||"")}</td></tr>`).join("")}</tbody></table></div>`;}document.getElementById("modal").style.display="flex";}
 function saveAll(){try{localStorage.setItem("fieldplanning_pdd_v2",JSON.stringify(pdd));localStorage.setItem("fieldplanning_projects_v2",JSON.stringify(projectOverrides));localStorage.setItem("fieldplanning_changes_v2",JSON.stringify(lastChanges));localStorage.setItem("portfolio_import_snapshots_v1",JSON.stringify(importSnapshots))}catch(e){document.getElementById("uploadStatus").textContent="Dados importados, mas o navegador não conseguiu armazenar todo o histórico. Exporte/guarde as versões originais."}}
-function baseRows(){let a=[];for(const r of ["MG","PA"])a=a.concat(INITIAL.regions[r].rows.map(x=>({...x,region:r})));return a}
+function applyStudyStandardization(row){
+ const project=String(row.project||"").trim().toUpperCase();
+ const study=String(row.study||"").toLocaleLowerCase("pt-BR");
+ const theme=String(row.theme||"").toLocaleLowerCase("pt-BR");
+ const set=(t,f)=>{if(t)row.theme=t;if(f)row.focal=f;};
+ if(project==="PRJ041"){set(row.theme||"Agalinis","Patrícia Oliveira");}
+ else if(project==="PRJ105"){set("Caramujo africano","Maiely Silva");}
+ else if(project==="PRJ116"){set("Insetos vetores","José Eustáquio");}
+ else if(project==="PRJ202"){set("Fauna Terrestre","Rafaela Rossi");}
+ else if(project==="PRJ183"){
+   if(/flora|vegetação/.test(study+" "+theme))set("Flora","Maria Gabriela");
+   else if(/cupim/.test(study+" "+theme))set("Cupins","Maiely Silva");
+   else if(/solo|substrato/.test(study+" "+theme))set("Solos","Maiely Silva");
+   else if(/interaç/.test(study+" "+theme))set("Interações Ecológicas","Maiely Silva");
+   else if(/acompanhamento|implantação/.test(study+" "+theme))set("Acompanhamento","Maiely Silva");
+ }
+ else if(project==="PRJ162"){
+   if(/biota aquática/.test(study+" "+theme))set("Biota Aquática","Laura Gagliardi");
+   else if(/ictiofauna/.test(study+" "+theme))set("Ictiofauna","Julia Ribeiro");
+   else if(/trilha|manutenção/.test(study+" "+theme))set("Manutenção","Rodolfo Stumpp");
+   else if(/fauna|bioacústica|armadilha/.test(study+" "+theme))set("Fauna","Rodolfo Stumpp");
+ }
+ else if(project==="PRJ169"){set("Ictiofauna","Julia Ribeiro");}
+ else if(project==="PRJ178"){set("Flora","Prímula Campos");}
+ else if(project==="PRJ203"){
+   if(/lontra/.test(study))set("Lontras","Aline Saturino");
+   else if(/ave/.test(study))set("Aves","Aline Saturino");
+   else if(/cágado|cagado/.test(study))set("Cágado-de-barbicha","Aline Saturino");
+ }
+ return row;
+}
+function baseRows(){let a=[];for(const r of ["MG","PA"])a=a.concat(INITIAL.regions[r].rows.map(x=>applyStudyStandardization({...x,region:r})));return a}
 function allRows(region){
  let rows=baseRows().filter(x=>!/^PRG001$/i.test(x.project));
  const overridden=new Set(Object.keys(projectOverrides));
  if(overridden.size)rows=rows.filter(x=>!overridden.has(x.project));
- if(region==="MG"||region==="ALL")rows=rows.concat(pdd.map(x=>({...x,project:"PRG001",region:"MG",origin:"PDD / PRG001"})));
+ if(region==="MG"||region==="ALL")rows=rows.concat(pdd.map(x=>applyStudyStandardization({...x,project:"PRG001",region:"MG",origin:"PDD / PRG001"})));
  for(const [project,list] of Object.entries(projectOverrides)){
   const regionGuess=(list[0]&&list[0].region)||(["PRJ105","PRJ116","PRJ183"].includes(project)?"PA":"MG");
   if(region==="ALL"||region===regionGuess)rows=rows.concat(list.map(x=>({...x,project,region:regionGuess})));
@@ -369,7 +400,7 @@ function parseProjectSheet(sh,project){
  }
  return [...grouped.values()];
 }
-function rowsForProject(project){if(project==="PRG001")return pdd.map(x=>({...x,project:"PRG001",region:"MG"}));if(projectOverrides[project])return projectOverrides[project];return baseRows().filter(x=>x.project===project)}
+function rowsForProject(project){if(project==="PRG001")return pdd.map(x=>applyStudyStandardization({...x,project:"PRG001",region:"MG"}));if(projectOverrides[project])return projectOverrides[project];return baseRows().filter(x=>x.project===project)}
 function updateUploadProjectOptions(){const sel=document.getElementById("uploadProject"),old=sel.value;const projects=[...new Set([...baseRows().map(x=>x.project),"PRG001","PRJ041","PRJ105","PRJ116","PRJ162","PRJ169","PRJ178","PRJ183","PRJ202","PRJ203",...Object.keys(projectOverrides)])].filter(Boolean).sort();sel.innerHTML=projects.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join("");if(projects.includes(old))sel.value=old;}
 function displayChangeDate(x){const old=x.dateOld||"",next=x.dateNew||"";const fmt=d=>d?d.split("-").reverse().join("/"):"";if(old&&next&&old!==next)return `${fmt(old)} → ${fmt(next)}`;return fmt(next||old)||"—";}
 function renderChanges(){const body=document.querySelector("#changesTable tbody"),head=document.querySelector("#changesTable thead");head.innerHTML="<tr><th>Tipo de alteração</th><th>Projeto</th><th>Estudo / atividade</th><th>Campanha</th><th>Data impactada</th><th>Detalhe</th></tr>";if(!lastChanges.length){body.innerHTML='<tr><td colspan="6" class="emptymsg">Importe uma nova versão para visualizar as diferenças.</td></tr>';document.getElementById("changesSummary").textContent="Nenhuma comparação realizada nesta sessão.";return;}body.innerHTML=lastChanges.map(x=>`<tr><td>${esc(x.type)}</td><td>${esc(x.project)}</td><td style="text-align:left">${esc(x.study||"")}</td><td>${esc(x.campaign||"")}</td><td style="white-space:nowrap;font-weight:700">${esc(displayChangeDate(x))}</td><td style="text-align:left">${esc(x.detail||"")}</td></tr>`).join("");document.getElementById("changesSummary").textContent=`${lastChanges.length} alteração(ões) identificada(s) na última importação.`;}
@@ -395,7 +426,7 @@ document.getElementById("upload").onclick=async()=>{
   // Retain removed old dates as cancelled entries so the calendar never silently erases a cancellation.
   const oldMap=eventDays(oldRows),newMap=eventDays(newRows);const newIdentityDates=new Set([...newMap.values()].map(x=>identity(x.row)+"¦"+x.date));
   for(const [k,o] of oldMap){if(!newMap.has(k)){let target=newRows.find(r=>identity(r)===identity(o.row));if(!target){target={...o.row,cells:{},cellStatus:{},details:{}};newRows.push(target);}target.cells[o.date]=o.value;target.cellStatus[o.date]="Cancelada";target.details[o.date]=o.detail;}}
-  if(project==="PRG001"){pdd=newRows;}else{projectOverrides[project]=newRows;}
+  if(project==="PRG001"){pdd=newRows.map(x=>applyStudyStandardization(x));}else{projectOverrides[project]=newRows.map(x=>applyStudyStandardization(x));}
   lastChanges=changes.sort((a,b)=>String(a.dateNew||a.dateOld).localeCompare(String(b.dateNew||b.dateOld)));saveAll();render();renderChanges();
   const count=changes.length;msg.textContent=firstImport?`Versão-base registrada para ${project}: ${newRows.length} grupos de atividades. Na próxima importação, o site comparará com esta versão.`:`Comparação concluída para ${project}: ${newRows.length} grupos de atividades analisados; ${count} alteração(ões) identificada(s). Saídas removidas foram mantidas no calendário como canceladas.`;
  }catch(e){console.error(e);msg.textContent="Erro ao importar: "+(e&&e.message?e.message:String(e))+". Se persistir, envie esta mensagem para análise.";}
