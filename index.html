@@ -167,7 +167,7 @@ function filteredRows(){
  rows=rows.filter(r=>{
   let hasMonth=monthDates().some(d=>{
    const k=iso(d),v=r.cells&&r.cells[k],st=r.cellStatus?.[k]||r.status||"Programada";
-   return !!v && (status==="ALL" || (status==="ACTIVE"&&st!=="Cancelada") || (status==="CANCEL"&&st==="Cancelada") || (status==="REVIEW"&&st==="Revisar"));
+   return Object.prototype.hasOwnProperty.call(r.cells||{},k) && (status==="ALL" || (status==="ACTIVE"&&st!=="Cancelada") || (status==="CANCEL"&&st==="Cancelada") || (status==="REVIEW"&&st==="Revisar"));
   });
   if(!hasMonth)return false;
   let hay=[r.project,r.module,r.theme,r.study,r.focal,...Object.values(r.cells||{})].join(" ").toLowerCase();
@@ -257,7 +257,7 @@ function render(){
  else{
   tbody.innerHTML=rows.map((r,ri)=>{
    let cells=dates.map(d=>{
-    const k=iso(d),v=r.cells?.[k],st=r.cellStatus?.[k]||r.status||"Programada",holiday=holidayFor(d,r),holidayClass=holiday?"holiday":"";
+    const k=iso(d),v=displayCellValue(r,k),st=r.cellStatus?.[k]||r.status||"Programada",holiday=holidayFor(d,r),holidayClass=holiday?"holiday":"";
     const chosen=document.getElementById("status").value;
     if(!v || (chosen==="ACTIVE"&&st==="Cancelada") || (chosen==="CANCEL"&&st!=="Cancelada") || (chosen==="REVIEW"&&st!=="Revisar"))return `<td class="cell empty ${holidayClass}" title="${esc(holiday)}"></td>`;
     if(st==="Cancelada")cancelled++;else scheduled++;
@@ -283,9 +283,9 @@ async function exportCalendarXlsx(){
  ws.getRow(2).font={bold:true,color:{argb:"FFFFFFFF"}};ws.getRow(2).fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF2F6B9A"}};ws.getRow(2).alignment={vertical:"middle",horizontal:"center",wrapText:true};
  for(const r of rows){
   const vals=[r.project||"",r.module||"",r.theme||"",r.study||"",r.focal||""];
-  for(const d of dates){const k=iso(d),v=r.cells?.[k],st=r.cellStatus?.[k]||r.status||"Programada";const chosen=document.getElementById("status").value;vals.push(v&&!(chosen==="ACTIVE"&&st==="Cancelada")&&!(chosen==="CANCEL"&&st!=="Cancelada")&&!(chosen==="REVIEW"&&st!=="Revisar")?`${v}${st==="Cancelada"?" [CANCELADA]":st==="Revisar"?" [REVISAR]":st==="Alterada"?" [ALTERADA]":st==="Nova"?" [NOVA SAÍDA]":""}`:"");}
+  for(const d of dates){const k=iso(d),v=displayCellValue(r,k),st=r.cellStatus?.[k]||r.status||"Programada";const chosen=document.getElementById("status").value;vals.push(v&&!(chosen==="ACTIVE"&&st==="Cancelada")&&!(chosen==="CANCEL"&&st!=="Cancelada")&&!(chosen==="REVIEW"&&st!=="Revisar")?`${v}${st==="Cancelada"?" [CANCELADA]":st==="Revisar"?" [REVISAR]":st==="Alterada"?" [ALTERADA]":st==="Nova"?" [NOVA SAÍDA]":""}`:"");}
   const row=ws.addRow(vals);row.alignment={vertical:"top",wrapText:true};
-  dates.forEach((d,i)=>{const k=iso(d),st=r.cellStatus?.[k]||r.status||"Programada",cell=row.getCell(6+i);if(!r.cells?.[k])return;const color=st==="Cancelada"?"FFF8C9C6":st==="Revisar"?"FFFFE8B3":st==="Alterada"?"FFD9E9FF":st==="Nova"?"FFD9F0DF":"FFE6EFF8";cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:color}};});
+  dates.forEach((d,i)=>{const k=iso(d),st=r.cellStatus?.[k]||r.status||"Programada",cell=row.getCell(6+i);if(!Object.prototype.hasOwnProperty.call(r.cells||{},k))return;const color=st==="Cancelada"?"FFF8C9C6":st==="Revisar"?"FFFFE8B3":st==="Alterada"?"FFD9E9FF":st==="Nova"?"FFD9F0DF":"FFE6EFF8";cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:color}};});
  }
  ws.columns=[{width:14},{width:16},{width:20},{width:34},{width:24},...dates.map(()=>({width:14}))];
  ws.autoFilter={from:{row:2,column:1},to:{row:2+rows.length,column:headers.length}};
@@ -310,7 +310,7 @@ async function exportFullCalendarXlsx(){
  for(const reg of targetRegions){
   const ws=wb.getWorksheet(reg);if(!ws)continue;
   let rows=allRows(reg).filter(r=>project==="ALL"||r.project===project);
-  rows=rows.filter(r=>{const hay=[r.project,r.module,r.theme,r.study,r.focal,...Object.values(r.cells||{})].join(" ").toLowerCase();if(q&&!hay.includes(q))return false;return Object.keys(r.cells||{}).some(k=>{const v=r.cells[k],st=r.cellStatus?.[k]||r.status||"Programada";return !!v&&(status==="ALL"||(status==="ACTIVE"&&st!=="Cancelada")||(status==="CANCEL"&&st==="Cancelada")||(status==="REVIEW"&&st==="Revisar"));});});
+  rows=rows.filter(r=>{const hay=[r.project,r.module,r.theme,r.study,r.focal,...Object.values(r.cells||{})].join(" ").toLowerCase();if(q&&!hay.includes(q))return false;return Object.keys(r.cells||{}).some(k=>{const v=r.cells[k],st=r.cellStatus?.[k]||r.status||"Programada";return Object.prototype.hasOwnProperty.call(r.cells||{},k)&&(status==="ALL"||(status==="ACTIVE"&&st!=="Cancelada")||(status==="CANCEL"&&st==="Cancelada")||(status==="REVIEW"&&st==="Revisar"));});});
   const projects=[...new Set(rows.map(r=>r.project).filter(Boolean))];
   ws.getCell("G1").value="Versão subida em: "+latestStamp(projects);
   const dateCols=[];for(let c=7;c<=ws.columnCount;c++){const v=ws.getRow(4).getCell(c).value;if(v instanceof Date)dateCols.push([c,iso(v)]);else if(typeof v==="number"&&v>30000){const d=new Date(Math.round((v-25569)*86400*1000));dateCols.push([c,iso(d)]);}}
@@ -319,7 +319,7 @@ async function exportFullCalendarXlsx(){
    const r=rows[i],row=i===0?sample:ws.addRow([]);
    if(i>0){sample.eachCell({includeEmpty:true},(cell,col)=>{row.getCell(col).style=structuredClone(cell.style);});row.height=sample.height;}
    [r.project,r.module,r.theme,r.study,r.focal].forEach((v,j)=>row.getCell(j+2).value=v??"");
-   for(const [c,k] of dateCols){const v=r.cells?.[k];if(!v)continue;const st=r.cellStatus?.[k]||r.status||"Programada";const visible=status==="ALL"||(status==="ACTIVE"&&st!=="Cancelada")||(status==="CANCEL"&&st==="Cancelada")||(status==="REVIEW"&&st==="Revisar");if(!visible)continue;const cell=row.getCell(c);cell.value=v;const fill=st==="Cancelada"?"FFF8C9C6":st==="Revisar"?"FFFFE8B3":st==="Alterada"?"FFD9E9FF":st==="Nova"?"FFD9F0DF":null;if(fill)cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:fill}};}
+   for(const [c,k] of dateCols){const v=displayCellValue(r,k);if(!Object.prototype.hasOwnProperty.call(r.cells||{},k))continue;const st=r.cellStatus?.[k]||r.status||"Programada";const visible=status==="ALL"||(status==="ACTIVE"&&st!=="Cancelada")||(status==="CANCEL"&&st==="Cancelada")||(status==="REVIEW"&&st==="Revisar");if(!visible)continue;const cell=row.getCell(c);cell.value=v;const fill=st==="Cancelada"?"FFF8C9C6":st==="Revisar"?"FFFFE8B3":st==="Alterada"?"FFD9E9FF":st==="Nova"?"FFD9F0DF":null;if(fill)cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:fill}};}
   }
   ws.autoFilter={from:{row:4,column:2},to:{row:4+rows.length,column:ws.columnCount}};
  }
@@ -352,6 +352,7 @@ function colorKind(fill){
 }
 function dateISO(v){let d=null;if(v instanceof Date)d=v;else if(v&&typeof v==="object"&&v.result instanceof Date)d=v.result;else if(typeof v==="number")d=new Date(Math.round((v-25569)*86400*1000));if(!d||isNaN(d.getTime()))return "";return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function cellText(row,idx){let v=row.getCell(idx).value;if(v&&typeof v==="object"){if(v.text!==undefined)v=v.text;else if(v.richText)v=v.richText.map(x=>x.text).join("");else if(v.result!==undefined)v=v.result;}return String(v??"").trim()}
+function displayCellValue(r,date){if(!Object.prototype.hasOwnProperty.call(r.cells||{},date))return "";const v=r.cells[date];if(r.project==="PRG001"&&(v===null||v===undefined||String(v).trim()===""||["-","•"].includes(String(v).trim())))return "x";return v;}
 function rowColor(row){
  // Não usar row.eachCell(): algumas planilhas geram linhas com estrutura interna
  // incompatível com o iterador do ExcelJS (erro "row.cells is not iterable").
